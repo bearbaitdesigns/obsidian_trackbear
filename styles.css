@@ -134,3 +134,23 @@
 .tb-log-modal .setting-item:last-of-type { border-top: none; }
 .tb-log-modal input[type="number"], .tb-log-modal input[type="date"] { width: 160px; }
 .tb-settings-note { margin-bottom: 8px; }
+
+/* project link status (status bar) */
+.tb-link-status { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.tb-link-status .tb-link-icon { display: flex; }
+.tb-link-status .tb-link-icon svg { width: 12px; height: 12px; }
+.tb-link-status.is-problem { color: var(--text-warning); }
+.tb-link-status.is-pending { color: var(--text-faint); }
+
+/* project picker */
+.tb-suggest-meta { color: var(--text-faint); font-size: var(--font-ui-smaller); }
+
+/* link check modal */
+.tb-check-summary { margin-bottom: 10px; color: var(--text-muted); }
+.tb-check-list { max-height: 60vh; overflow-y: auto; }
+.tb-check-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--background-modifier-border); }
+.tb-check-row:first-child { border-top: none; }
+.tb-check-icon { display: flex; color: var(--color-green); }
+.tb-check-row:not(.is-ok) .tb-check-icon { color: var(--text-warning); }
+.tb-check-main { flex: 1; min-width: 0; }
+.tb-check-file { cursor: pointer; }

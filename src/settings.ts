@@ -20,6 +20,7 @@ export interface TrackBearSettings {
   showStatusBar: boolean;
   // logging from the vault
   projectProperty: string;
+  defaultProjectId: number | null;
   wordCountProperty: string;
   autoSyncMinutes: number;
   countExistingWords: boolean;
@@ -44,6 +45,7 @@ export const DEFAULT_SETTINGS: TrackBearSettings = {
   settingsVersion: 2,
   showStatusBar: true,
   projectProperty: 'trackbear',
+  defaultProjectId: null,
   wordCountProperty: 'words',
   autoSyncMinutes: 0,
   countExistingWords: false,
@@ -171,6 +173,33 @@ export class TrackBearSettingTab extends PluginSettingTab {
       .addText(t => t.setPlaceholder('trackbear').setValue(s.projectProperty).onChange(async v => {
         s.projectProperty = v.trim() || DEFAULT_SETTINGS.projectProperty; await this.plugin.saveSettings();
       }));
+
+    const projects = this.plugin.data?.projects ?? [];
+    const defSetting = new Setting(containerEl)
+      .setName('Default project')
+      .setDesc(projects.length
+        ? 'When you add an empty project property to a note, it\'s filled in with this project. '
+          + 'The "Link note to TrackBear project" command also suggests it first.'
+        : 'Add your API key and refresh to choose a default project.');
+    if(projects.length) {
+      const inactive = new Set(['finished', 'abandoned']);
+      const sorted = [...projects].sort((a, b) =>
+        Number(inactive.has(a.phase)) - Number(inactive.has(b.phase)) || a.title.localeCompare(b.title));
+      defSetting.addDropdown(d => {
+        d.addOption('', 'None (leave the property empty)');
+        for(const p of sorted) d.addOption(String(p.id), inactive.has(p.phase) ? `${p.title} (${p.phase})` : p.title);
+        const current = s.defaultProjectId !== null && projects.some(p => p.id === s.defaultProjectId) ? String(s.defaultProjectId) : '';
+        d.setValue(current).onChange(async v => {
+          s.defaultProjectId = v === '' ? null : Number(v);
+          await this.plugin.saveSettings();
+        });
+      });
+    }
+
+    new Setting(containerEl)
+      .setName('Check project links')
+      .setDesc('See every note with a project property and whether it matches a TrackBear project.')
+      .addButton(b => b.setButtonText('Check links').onClick(() => this.plugin.openLinkCheck()));
 
     new Setting(containerEl)
       .setName('Word count property')

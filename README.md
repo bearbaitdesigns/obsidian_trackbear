@@ -49,11 +49,26 @@ In the dialog, pick a project, a measure (words, time, pages, chapters, scenes, 
    ---
    ```
 
+   You can also run **Link note to TrackBear project…** (or right-click a note and choose **TrackBear: link to project…**) and pick from your projects. The plugin writes the property for you. It writes the project's title, or its ID if two projects share that title.
+
 2. Run **Sync word counts of linked notes**, or turn on **Auto-sync** in settings.
 
 Each sync logs the words added since the last sync, as one entry per project. The first time a note is synced, the plugin only records its current word count as a starting point, so words already counted on TrackBear aren't counted twice. If you want a note's existing words logged on its first sync, turn on **Count existing words** in settings.
 
 By default, deleting words logs a negative amount, which matches how TrackBear tracks net progress. Turn on **Only log increases** to ignore deletions.
+
+### Default project
+
+Choose a **Default project** in settings. When you add an empty `trackbear` property to a note, it's filled in with that project. This also works for new notes made from a template that has an empty `trackbear:` line. The default project is also listed first in the project picker.
+
+Only properties that were just added are filled in. Notes that already had an empty `trackbear` property are left alone. If you clear an existing value to type a new one, the plugin won't overwrite it.
+
+### Checking links
+
+- **Status bar:** when the current note has a `trackbear` property, the status bar shows which project it's linked to, or a warning (**Project not found**, **Ambiguous project**, or **No project**). Click it to pick a project.
+- **Check project links:** this command (also a button in settings) lists every note with a `trackbear` property. Notes that need fixing are listed first, each with a **Fix** button.
+
+A value links to a project when it matches the project's ID or its title. The title match ignores capitalization. If two projects share a title, use the ID instead. Syncing never guesses: notes that don't match exactly one project are skipped and reported.
 
 ### Where word counts come from
 
@@ -92,6 +107,7 @@ The key is saved in `.obsidian/plugins/trackbear-stats/data.json` inside your va
 | Status bar | On | |
 | Server URL | https://trackbear.app | Change this only if you self-host TrackBear. |
 | Project property | `trackbear` | The frontmatter property that links a note to a project. |
+| Default project | None | Fills in empty `trackbear` properties that you add to notes. |
 | Word count property | `words` | A frontmatter property holding a note's word count. Notes without it are counted from their text. Leave blank to always count the text. |
 | Auto-sync linked notes | 0 (off) | Minutes between automatic syncs. |
 | Count existing words when a note is first linked | Off | |

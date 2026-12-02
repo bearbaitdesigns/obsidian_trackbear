@@ -1,4 +1,4 @@
-import { MarkdownRenderChild, Notice, Plugin, TFile } from 'obsidian';
+import { MarkdownRenderChild, Notice, Plugin, setIcon, TFile } from 'obsidian';
 import { TrackBearApi } from './src/api';
 import { fmtCount, overallStats } from './src/compute';
 import { ALL_SECTIONS, optionsFromSettings, pickMeasure, renderDashboard, type Section } from './src/render';
@@ -7,6 +7,7 @@ import type { Measure, TrackBearData } from './src/types';
 import { TrackBearView, VIEW_TYPE_TRACKBEAR } from './src/view';
 import { LogProgressModal, type LogModalOptions } from './src/log-modal';
 import { NoteSync } from './src/sync';
+import { describeStatus, LinkCheckModal, NoteLinks, ProjectPicker } from './src/links';
 import { countWords } from './src/wordcount';
 
 const MEASURES = ['word', 'time', 'page', 'chapter', 'scene', 'line'];
@@ -17,11 +18,13 @@ export default class TrackBearPlugin extends Plugin {
   error: string | null = null;
   loading = false;
   sync = new NoteSync(this);
+  links = new NoteLinks(this);
 
   private listeners = new Set<() => void>();
   private refreshTimer: number | null = null;
   private autoSyncTimer: number | null = null;
   private statusEl: HTMLElement | null = null;
+  private linkStatusEl: HTMLElement | null = null;
   private inflight: Promise<void> | null = null;
 
   async onload() {
@@ -69,7 +72,40 @@ export default class TrackBearPlugin extends Plugin {
           .onClick(() => void this.sync.sync({ only: [file] })));
       }
     }));
-    this.registerEvent(this.app.vault.on('rename', (file, oldPath) => this.sync.onRename(oldPath, file.path)));
+    this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+      this.sync.onRename(oldPath, file.path);
+      this.links.onRename(oldPath, file.path);
+    }));
+
+    // ---- project links ----
+    this.addCommand({
+      id: 'link-note',
+      name: 'Link note to TrackBear project…',
+      checkCallback: checking => {
+        const file = this.app.workspace.getActiveFile();
+        if(!file || file.extension !== 'md') return false;
+        if(!checking) void this.pickProjectFor(file);
+        return true;
+      },
+    });
+    this.addCommand({ id: 'check-links', name: 'Check project links', callback: () => this.openLinkCheck() });
+    this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
+      if(!(file instanceof TFile) || file.extension !== 'md') return;
+      menu.addItem(item => item.setTitle('TrackBear: link to project…').setIcon('link').onClick(() => void this.pickProjectFor(file)));
+    }));
+
+    this.linkStatusEl = this.addStatusBarItem();
+    this.linkStatusEl.addClass('tb-link-status');
+    this.linkStatusEl.onClickEvent(() => {
+      const file = this.app.workspace.getActiveFile();
+      if(file) void this.pickProjectFor(file);
+    });
+    this.registerEvent(this.app.workspace.on('file-open', () => this.updateLinkStatus()));
+    this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.updateLinkStatus()));
+    this.registerEvent(this.app.metadataCache.on('changed', file => {
+      void this.links.onMetadataChanged(file);
+      if(file === this.app.workspace.getActiveFile()) this.updateLinkStatus();
+    }));
     this.registerEvent(this.app.vault.on('delete', file => this.sync.onDelete(file.path)));
 
     this.statusEl = this.addStatusBarItem();
@@ -83,6 +119,8 @@ export default class TrackBearPlugin extends Plugin {
     });
 
     this.app.workspace.onLayoutReady(() => {
+      this.links.snapshot();
+      this.updateLinkStatus();
       if(this.settings.apiKey) void this.refresh();
     });
     this.scheduleRefresh();
@@ -97,6 +135,48 @@ export default class TrackBearPlugin extends Plugin {
   openLogModal(opts: LogModalOptions = {}) {
     if(!this.settings.apiKey) { new Notice('TrackBear: add your API key in settings first.'); this.openSettings(); return; }
     new LogProgressModal(this.app, this, opts).open();
+  }
+
+  /** Shows whether the active note's project property matches a TrackBear project. */
+  updateLinkStatus() {
+    const el = this.linkStatusEl;
+    if(!el) return;
+    const file = this.app.workspace.getActiveFile();
+    const status = file && file.extension === 'md' ? this.links.status(file) : null;
+    if(!status) { el.hide(); return; }
+    el.empty();
+    el.removeClass('is-ok', 'is-problem', 'is-pending');
+    const ok = status.state === 'ok';
+    const pending = status.state === 'not-loaded';
+    el.addClass(ok ? 'is-ok' : pending ? 'is-pending' : 'is-problem');
+    const icon = el.createSpan({ cls: 'tb-link-icon' });
+    setIcon(icon, ok ? 'link' : pending ? 'loader' : 'alert-triangle');
+    el.createSpan({
+      text: ok ? status.project.title
+        : status.state === 'empty' ? 'No project'
+        : status.state === 'ambiguous' ? 'Ambiguous project'
+        : status.state === 'not-found' ? 'Project not found'
+        : 'TrackBear',
+    });
+    el.setAttr('aria-label', `TrackBear: ${describeStatus(status)}. Click to change.`);
+    el.setAttr('data-tooltip-position', 'top');
+    el.show();
+  }
+
+  async pickProjectFor(file: TFile) {
+    if(!this.settings.apiKey) { new Notice('TrackBear: add your API key in settings first.'); this.openSettings(); return; }
+    if(!this.data) await this.refresh();
+    const projects = this.data?.projects;
+    if(!projects?.length) { new Notice(`TrackBear: ${this.error ?? 'no projects found.'}`); return; }
+    new ProjectPicker(this.app, projects, async p => {
+      await this.links.setProject(file, p);
+      new Notice(`TrackBear: linked ${file.basename} to ${p.title}.`);
+    }, `Link ${file.basename} to…`, this.settings.defaultProjectId).open();
+  }
+
+  openLinkCheck() {
+    if(!this.settings.apiKey) { new Notice('TrackBear: add your API key in settings first.'); this.openSettings(); return; }
+    new LinkCheckModal(this.app, this).open();
   }
 
   /**
@@ -151,6 +231,7 @@ export default class TrackBearPlugin extends Plugin {
 
   notify() {
     this.updateStatusBar();
+    this.updateLinkStatus();
     for(const fn of this.listeners) {
       try { fn(); } catch(e) { console.error('TrackBear render error', e); }
     }

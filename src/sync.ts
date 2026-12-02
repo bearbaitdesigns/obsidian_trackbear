@@ -4,6 +4,7 @@ import { TrackBearApi } from './api';
 import { fmtCount, fmtDate } from './compute';
 import type { Project } from './types';
 import { countWords, parseCountProperty } from './wordcount';
+import { describeStatus, resolveLink } from './links';
 
 export type CountSource = 'property' | 'text';
 export interface NoteBaseline {
@@ -42,11 +43,10 @@ export class NoteSync {
     return String(Array.isArray(raw) ? raw[0] : raw).trim();
   }
 
+  /** The project a property value points at, or null if none or more than one match. */
   resolveProject(value: string, projects: Project[]): Project | null {
-    const v = value.replace(/^#/, '').trim();
-    if(/^\d+$/.test(v)) return projects.find(p => p.id === Number(v)) ?? null;
-    const lower = v.toLowerCase();
-    return projects.find(p => p.title.toLowerCase() === lower) ?? null;
+    const s = resolveLink(value, projects);
+    return s.state === 'ok' ? s.project : null;
   }
 
   /** All markdown files linked to the given project (or to any project). */
@@ -113,12 +113,13 @@ export class NoteSync {
       let baselinesChanged = false;
 
       for(const file of files) {
-        const value = this.linkedValue(file)!;
-        const project = this.resolveProject(value, projects);
-        if(!project) {
-          result.errors.push(`${file.basename}: no TrackBear project matches "${value}".`);
+        const status = resolveLink(this.linkedValue(file)!, projects);
+        if(status.state !== 'ok') {
+          // never guess: a wrong or ambiguous link is reported, not logged
+          result.errors.push(`${file.basename}: ${describeStatus(status)}`);
           continue;
         }
+        const project = status.project;
         const { words, source } = await this.noteWordCount(file);
         const prev = s.baselines[file.path];
 
@@ -200,6 +201,7 @@ export class NoteSync {
         + 'Their counts were reset without logging.');
     }
     lines.push(...r.errors);
+    if(r.errors.length) lines.push('Run "Check project links" to fix them.');
     if(!lines.length && !quiet) lines.push('No new words to log.');
     if(lines.length) new Notice('TrackBear: ' + lines.join('\n'), r.errors.length ? 8000 : 5000);
   }
