@@ -39,16 +39,7 @@ export default class TrackBearPlugin extends Plugin {
     this.addCommand({
       id: 'log-current-note',
       name: 'Log word count of current note (or selection)…',
-      editorCallback: (editor, ctx) => {
-        const sel = editor.getSelection();
-        const file = ctx.file;
-        const text = sel || editor.getValue();
-        this.openLogModal({
-          count: countWords(text),
-          projectId: file ? this.projectIdFor(file) : undefined,
-          source: sel ? 'Words in your selection' : `Words in ${file?.basename ?? 'this note'}`,
-        });
-      },
+      editorCallback: (editor, ctx) => void this.logNote(ctx.file, editor.getValue(), editor.getSelection()),
     });
     this.addCommand({ id: 'sync-linked-notes', name: 'Sync word counts of linked notes', callback: () => void this.sync.sync() });
     this.addCommand({
@@ -67,24 +58,12 @@ export default class TrackBearPlugin extends Plugin {
       menu.addItem(item => item
         .setTitle(sel ? 'TrackBear: log selection\'s words' : 'TrackBear: log this note\'s words')
         .setIcon('paw-print')
-        .onClick(() => {
-          const file = info.file;
-          this.openLogModal({
-            count: countWords(sel || editor.getValue()),
-            projectId: file ? this.projectIdFor(file) : undefined,
-            source: sel ? 'Words in your selection' : `Words in ${file?.basename ?? 'this note'}`,
-          });
-        }));
+        .onClick(() => void this.logNote(info.file, editor.getValue(), sel)));
     }));
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if(!(file instanceof TFile) || file.extension !== 'md') return;
-      menu.addItem(item => item.setTitle('TrackBear: log word count').setIcon('paw-print').onClick(async () => {
-        this.openLogModal({
-          count: countWords(await this.app.vault.cachedRead(file)),
-          projectId: this.projectIdFor(file),
-          source: `Words in ${file.basename}`,
-        });
-      }));
+      menu.addItem(item => item.setTitle('TrackBear: log word count').setIcon('paw-print')
+        .onClick(() => void this.logNote(file)));
       if(this.sync.linkedValue(file)) {
         menu.addItem(item => item.setTitle('TrackBear: sync word count').setIcon('refresh-cw')
           .onClick(() => void this.sync.sync({ only: [file] })));
@@ -118,6 +97,33 @@ export default class TrackBearPlugin extends Plugin {
   openLogModal(opts: LogModalOptions = {}) {
     if(!this.settings.apiKey) { new Notice('TrackBear: add your API key in settings first.'); this.openSettings(); return; }
     new LogProgressModal(this.app, this, opts).open();
+  }
+
+  /**
+   * Opens the log dialog prefilled with a note's word count (or the selection's,
+   * which is always counted from its text).
+   */
+  async logNote(file: TFile | null, editorText?: string, selection?: string) {
+    if(selection) {
+      this.openLogModal({
+        count: countWords(selection),
+        projectId: file ? this.projectIdFor(file) : undefined,
+        source: 'Words in your selection',
+      });
+      return;
+    }
+    if(!file) {
+      this.openLogModal({ count: countWords(editorText ?? ''), source: 'Words in this note' });
+      return;
+    }
+    const { words, source } = await this.sync.noteWordCount(file, editorText);
+    this.openLogModal({
+      count: words,
+      projectId: this.projectIdFor(file),
+      source: source === 'property'
+        ? `From the "${this.settings.wordCountProperty}" property of ${file.basename}`
+        : `Words in ${file.basename}`,
+    });
   }
 
   projectIdFor(file: TFile): number | undefined {

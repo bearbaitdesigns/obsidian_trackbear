@@ -55,7 +55,20 @@ Each sync logs the words added since the last sync, as one entry per project. Th
 
 By default, deleting words logs a negative amount, which matches how TrackBear tracks net progress. Turn on **Only log increases** to ignore deletions.
 
-Word counts leave out frontmatter, `%% comments %%`, HTML comments, and link targets. Each CJK character counts as one word.
+### Where word counts come from
+
+If a note has a `words` property with a number, that number is used as its word count. This works well if another plugin keeps the property up to date. Values like `12345` and `"12,345"` both work. You can change the property name, or clear it to always count the text, under **Word count property** in settings.
+
+```yaml
+---
+trackbear: The Salt Orchard
+words: 12345
+---
+```
+
+Otherwise, the plugin counts the note's text. It leaves out frontmatter, `%% comments %%`, HTML comments, embeds, and link targets, and each CJK character counts as one word. A selection is always counted from its text.
+
+If a note switches between the two (for example, you add a `words` property to a note that's already being synced), its next sync starts fresh from the new count without logging anything, so the switch doesn't log a big jump.
 
 ## Setup
 
@@ -79,6 +92,7 @@ The key is saved in `.obsidian/plugins/trackbear-stats/data.json` inside your va
 | Status bar | On | |
 | Server URL | https://trackbear.app | Change this only if you self-host TrackBear. |
 | Project property | `trackbear` | The frontmatter property that links a note to a project. |
+| Word count property | `words` | A frontmatter property holding a note's word count. Notes without it are counted from their text. Leave blank to always count the text. |
 | Auto-sync linked notes | 0 (off) | Minutes between automatic syncs. |
 | Count existing words when a note is first linked | Off | |
 | Only log increases | Off | |

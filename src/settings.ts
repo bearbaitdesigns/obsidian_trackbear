@@ -20,6 +20,7 @@ export interface TrackBearSettings {
   showStatusBar: boolean;
   // logging from the vault
   projectProperty: string;
+  wordCountProperty: string;
   autoSyncMinutes: number;
   countExistingWords: boolean;
   onlyLogIncreases: boolean;
@@ -43,6 +44,7 @@ export const DEFAULT_SETTINGS: TrackBearSettings = {
   settingsVersion: 2,
   showStatusBar: true,
   projectProperty: 'trackbear',
+  wordCountProperty: 'words',
   autoSyncMinutes: 0,
   countExistingWords: false,
   onlyLogIncreases: false,
@@ -160,6 +162,7 @@ export class TrackBearSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName('Logging from your vault').setHeading();
     containerEl.createDiv({ cls: 'setting-item-description tb-settings-note' }).setText(
       'Link a note to a project by adding a property to its frontmatter, for example "trackbear: The Salt Orchard" (the project title or its ID). '
+      + 'A note\'s word count comes from its word count property when it has one, otherwise from its text. '
       + 'Syncing logs the words you\'ve added to linked notes since the last sync. You can also log progress by hand with the "Log progress" command.');
 
     new Setting(containerEl)
@@ -167,6 +170,14 @@ export class TrackBearSettingTab extends PluginSettingTab {
       .setDesc('Frontmatter property that links a note to a TrackBear project.')
       .addText(t => t.setPlaceholder('trackbear').setValue(s.projectProperty).onChange(async v => {
         s.projectProperty = v.trim() || DEFAULT_SETTINGS.projectProperty; await this.plugin.saveSettings();
+      }));
+
+    new Setting(containerEl)
+      .setName('Word count property')
+      .setDesc('Frontmatter property holding a note\'s word count, for example one kept up to date by another plugin. '
+        + 'Notes without it, or with a value that isn\'t a number, are counted from their text. Leave blank to always count the text.')
+      .addText(t => t.setPlaceholder('words').setValue(s.wordCountProperty).onChange(async v => {
+        s.wordCountProperty = v.trim(); await this.plugin.saveSettings();
       }));
 
     new Setting(containerEl)

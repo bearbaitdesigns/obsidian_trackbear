@@ -3,13 +3,22 @@ import type TrackBearPlugin from '../main';
 import { TrackBearApi } from './api';
 import { fmtCount, fmtDate } from './compute';
 import type { Project } from './types';
-import { countWords } from './wordcount';
+import { countWords, parseCountProperty } from './wordcount';
 
-export interface NoteBaseline { projectId: number; words: number }
+export type CountSource = 'property' | 'text';
+export interface NoteBaseline {
+  projectId: number;
+  words: number;
+  /** where `words` came from; baselines saved before 1.0.3 have none and were counted from text */
+  source?: CountSource;
+}
+export interface NoteCount { words: number; source: CountSource }
 
 export interface SyncResult {
   logged: { project: string; count: number }[];
   newlyTracked: number;
+  /** notes whose count source changed, re-baselined without logging */
+  recounted: number;
   errors: string[];
 }
 
@@ -51,9 +60,23 @@ export class NoteSync {
     });
   }
 
+  /**
+   * A note's word count: the word count property if the note has a valid one,
+   * otherwise counted from the text. Pass `text` to count unsaved editor contents.
+   */
+  async noteWordCount(file: TFile, text?: string): Promise<NoteCount> {
+    const prop = this.plugin.settings.wordCountProperty;
+    if(prop) {
+      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
+      const fromProp = parseCountProperty(fm?.[prop]);
+      if(fromProp !== null) return { words: fromProp, source: 'property' };
+    }
+    return { words: countWords(text ?? await this.app.vault.cachedRead(file)), source: 'text' };
+  }
+
   async totalWords(files: TFile[]): Promise<number> {
     let total = 0;
-    for(const f of files) total += countWords(await this.app.vault.cachedRead(f));
+    for(const f of files) total += (await this.noteWordCount(f)).words;
     return total;
   }
 
@@ -72,7 +95,7 @@ export class NoteSync {
    * When `quiet` is true (auto-sync), notices are shown only for logged progress or errors.
    */
   async sync(opts: { only?: TFile[]; quiet?: boolean } = {}): Promise<SyncResult> {
-    const result: SyncResult = { logged: [], newlyTracked: 0, errors: [] };
+    const result: SyncResult = { logged: [], newlyTracked: 0, recounted: 0, errors: [] };
     if(this.running) return result;
     const s = this.plugin.settings;
     if(!s.apiKey) {
@@ -96,17 +119,26 @@ export class NoteSync {
           result.errors.push(`${file.basename}: no TrackBear project matches "${value}".`);
           continue;
         }
-        const words = countWords(await this.app.vault.cachedRead(file));
+        const { words, source } = await this.noteWordCount(file);
         const prev = s.baselines[file.path];
+
+        // Switching where a note's count comes from (property <-> text) would make the
+        // difference meaningless, so start fresh from the new number without logging.
+        if(prev && prev.projectId === project.id && (prev.source ?? 'text') !== source) {
+          s.baselines[file.path] = { projectId: project.id, words, source };
+          baselinesChanged = true;
+          result.recounted++;
+          continue;
+        }
 
         if(!prev || prev.projectId !== project.id) {
           if(s.countExistingWords) {
             const entry = pending.get(project.id) ?? { project, delta: 0, updates: [] };
             entry.delta += words;
-            entry.updates.push([file.path, { projectId: project.id, words }]);
+            entry.updates.push([file.path, { projectId: project.id, words, source }]);
             pending.set(project.id, entry);
           } else {
-            s.baselines[file.path] = { projectId: project.id, words };
+            s.baselines[file.path] = { projectId: project.id, words, source };
             baselinesChanged = true;
           }
           result.newlyTracked++;
@@ -117,13 +149,13 @@ export class NoteSync {
         if(delta === 0) continue;
         if(delta < 0 && s.onlyLogIncreases) {
           // move the baseline down so later growth isn't swallowed
-          s.baselines[file.path] = { projectId: project.id, words };
+          s.baselines[file.path] = { projectId: project.id, words, source };
           baselinesChanged = true;
           continue;
         }
         const entry = pending.get(project.id) ?? { project, delta: 0, updates: [] };
         entry.delta += delta;
-        entry.updates.push([file.path, { projectId: project.id, words }]);
+        entry.updates.push([file.path, { projectId: project.id, words, source }]);
         pending.set(project.id, entry);
       }
 
@@ -162,6 +194,10 @@ export class NoteSync {
       lines.push(this.plugin.settings.countExistingWords
         ? `Started tracking ${r.newlyTracked} note${r.newlyTracked === 1 ? '' : 's'}.`
         : `Started tracking ${r.newlyTracked} note${r.newlyTracked === 1 ? '' : 's'}. New words from now on will be logged.`);
+    }
+    if(r.recounted && !quiet) {
+      lines.push(`${r.recounted} note${r.recounted === 1 ? '' : 's'} switched between the word count property and counting text. `
+        + 'Their counts were reset without logging.');
     }
     lines.push(...r.errors);
     if(!lines.length && !quiet) lines.push('No new words to log.');

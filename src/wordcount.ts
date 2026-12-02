@@ -1,4 +1,19 @@
 /**
+ * Reads a word count stored in a frontmatter property. Accepts numbers and
+ * numeric strings like "12,345" or "12 345". Returns null if missing or invalid.
+ */
+export function parseCountProperty(raw: unknown): number | null {
+  if(Array.isArray(raw)) raw = raw[0];
+  if(typeof raw === 'number') return Number.isFinite(raw) && raw >= 0 ? Math.round(raw) : null;
+  if(typeof raw === 'string') {
+    const cleaned = raw.trim().replace(/[\s,_\u00a0\u202f']/g, '');
+    if(!/^\d+(\.\d+)?$/.test(cleaned)) return null;
+    return Math.round(Number(cleaned));
+  }
+  return null;
+}
+
+/**
  * Counts words in Markdown roughly the way Obsidian's status bar does:
  * frontmatter, comments, and link/embed targets are ignored, and each
  * CJK character counts as one word.
